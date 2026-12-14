@@ -53,6 +53,7 @@ export default function GarmentDetail() {
       pattern: g.pattern, formality: g.formality, weight: g.weight, material: g.material ?? "", rain_ok: g.rain_ok,
       rain_gear: g.rain_gear, set_key: g.set_key ?? "", size: g.size ?? "", brand: g.brand ?? "",
       price_eur: g.price_eur?.toString() ?? "", status: g.status, city_id: g.city_id, photo: g.photo, cutout: g.cutout, notes: g.notes ?? "",
+      measures: g.measures ?? {}, measures_hand: g.measures_hand ?? [], measures_est: g.measures_est,
     };
     return (
       <div>

@@ -27,7 +27,7 @@ function toBlob(px: Pixels): Promise<Blob> {
   const c = document.createElement("canvas");
   c.width = px.width;
   c.height = px.height;
-  c.getContext("2d")!.putImageData(new ImageData(px.data as Uint8ClampedArray<ArrayBuffer>, px.width, px.height), 0, 0);
+  c.getContext("2d")!.putImageData(new ImageData(px.data, px.width, px.height), 0, 0);
   return new Promise((ok) => c.toBlob((b) => ok(b!), "image/png"));
 }
 

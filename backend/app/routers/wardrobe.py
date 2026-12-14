@@ -263,6 +263,12 @@ def _measure_values(db, b: GarmentIn):
 
 @router.post("/garments")
 def create_garment(body: GarmentIn, wishlist_id: int | None = None, db=Depends(get_db)):
+    if body.measures_raw:
+        # stima del telefono riletta per il tipo scelto e corretta con la taratura; quelle a mano vincono
+        slot = db.execute("SELECT slot FROM categories WHERE id = ?", (body.category_id,)).fetchone()
+        est = measures.from_phone(body.measures_raw, slot["slot"] if slot else None)
+        hand = {k: v for k, v in body.measures.items() if k in body.measures_hand}
+        body.measures_est, body.measures = est, {**measures.apply(db, est), **hand}
     gid = db.insert(f"INSERT INTO garments({COLS}, measures, measures_hand, measures_est, cutout_px_cm, measures_raw) "
                     f"VALUES ({','.join('?' * 26)})",
                     (*_garment_values(body), *_measure_values(db, body),
