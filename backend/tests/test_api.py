@@ -337,3 +337,21 @@ def test_vision_request(tmp_path, monkeypatch):
     assert req["model"] == "claude-opus-5-5" and req["output_config"]["format"]["type"] == "json_schema"
     assert "azzurro" in req["output_config"]["format"]["schema"]["properties"]["famiglia_colore"]["enum"]
     assert t["pattern"] == "righe" and t["weight"] == 1 and t["formality"] == 4 and t["category_id"]
+
+
+def test_measures_follow_category(client):
+    """Stime per gruppo dal telefono; se correggi la categoria, le misure si rileggono per il tipo giusto."""
+    import json
+    c = client
+    cats = {x["name"]: x["id"] for x in c.get("/api/categories").json()}
+    raw = json.dumps({"top": {"lunghezza": 74, "petto": 53}, "sotto": {"lunghezza": 104, "vita": 43, "fondo": 19},
+                      "cravatta": {"lunghezza": 140}})
+    r = c.post("/api/garments/quick", data={"category_id": str(cats["camicia"]), "measures_est": raw},
+               files={"photo": ("p.jpg", photo((175, 200, 230)), "image/jpeg")}).json()
+    assert r["measures"] == {"lunghezza": 74, "petto": 53}
+    g = c.get(f"/api/garments/{r['id']}").json()
+    body = {k: g[k] for k in ("name", "color_hex", "color_family", "pattern", "formality", "weight", "city_id",
+                              "photo", "cutout")}
+    c.put(f"/api/garments/{g['id']}", json={**body, "category_id": cats["chino"], "measures": g["measures"]})
+    g = c.get(f"/api/garments/{g['id']}").json()
+    assert g["measures"] == {"lunghezza": 104, "vita": 43, "fondo": 19} and g["measures_est"]["vita"] == 43

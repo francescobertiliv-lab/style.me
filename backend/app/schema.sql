@@ -69,6 +69,7 @@ CREATE TABLE garments (
   measures_est TEXT NOT NULL DEFAULT '{}', -- JSON: stima grezza dalla foto col foglio A4 (serve alla taratura)
   measures_hand TEXT NOT NULL DEFAULT '[]', -- JSON: quali misure hai preso a mano col metro
   cutout_px_cm REAL,                     -- pixel per cm del ritaglio raddrizzato
+  measures_raw TEXT,                     -- stime del telefono per ogni gruppo (servono se cambi tipo di capo)
   upload_key   TEXT,                     -- chiave della foto caricata in serie: evita doppioni se il telefono riprova
   model_glb    TEXT,                     -- fase 2, facoltativo
   model_status TEXT CHECK (model_status IN ('in_coda','pronto','fallito')),

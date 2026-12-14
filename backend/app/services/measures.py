@@ -18,6 +18,9 @@ BY_SLOT = {
     "accessorio": [],
 }
 
+# Il telefono, quando non sa ancora che capo è, manda le stime per gruppo.
+GROUP = {"top": "top", "strato": "top", "giacca": "top", "capospalla": "top", "sotto": "sotto", "cravatta": "cravatta"}
+
 MIN_SAMPLES = 3          # servono almeno 3 capi misurati a mano per correggere una misura
 MAX_CORRECTION = 0.12    # oltre il 12% la foto è sbagliata, non va corretta: va rifatta
 
@@ -49,6 +52,21 @@ def apply(conn, est: dict) -> dict:
     """Stima corretta e arrotondata al mezzo centimetro."""
     cal = calibration(conn)
     return {k: round(float(v) * cal.get(k, {}).get("factor", 1.0) * 2) / 2 for k, v in est.items() if v}
+
+
+def from_phone(raw: str | None, slot: str | None) -> dict:
+    """Stima arrivata dal telefono: piatta ({"lunghezza": 74}) o per gruppo ({"top": {...}, "sotto": {...}})."""
+    try:
+        d = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    if not isinstance(d, dict):
+        return {}
+    if d and all(isinstance(v, dict) for v in d.values()):
+        if not slot:
+            return {}
+        d = d.get(slot) or d.get(GROUP.get(slot, "")) or {}
+    return clean(d, slot)
 
 
 def clean(values: dict, slot: str | None = None) -> dict:

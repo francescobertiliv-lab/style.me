@@ -138,6 +138,7 @@ MIGRATIONS = [
     ("garments", "measures_hand", "TEXT NOT NULL DEFAULT '[]'"),
     ("garments", "cutout_px_cm", "REAL"),
     ("garments", "upload_key", "TEXT"),
+    ("garments", "measures_raw", "TEXT"),
     ("profile", "body", "TEXT NOT NULL DEFAULT '{}'"),
     ("profile", "body_photos", "TEXT NOT NULL DEFAULT '{}'"),
 ]

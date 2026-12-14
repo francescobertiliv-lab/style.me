@@ -115,14 +115,7 @@ def list_garments(status: str | None = None, city_id: int | None = None, slot: s
     return [_parse(g) for g in rows(db.execute(q + " ORDER BY c.sort, g.color_family, g.name", p))]
 
 
-def _est(raw: str | None, slot: str | None) -> dict:
-    try:
-        return measures.clean(json.loads(raw or "{}"), slot)
-    except (ValueError, AttributeError):
-        return {}
-
-
-def _propose(db, saved: dict, category: dict | None, est: dict) -> dict:
+def _propose(db, saved: dict, category: dict | None, est_raw: str | None) -> dict:
     """Proposta completa: colori dalla foto, tag dalla visione (se attiva), misure tarate."""
     p = images.propose_attributes(db, saved["image"])
     if category:
@@ -135,6 +128,8 @@ def _propose(db, saved: dict, category: dict | None, est: dict) -> dict:
         if not fam:
             p["color_family"] = colors.nearest_family(db, p["color_hex"])
     p.setdefault("source", "regole")
+    slot = db.execute("SELECT slot FROM categories WHERE id = ?", (p.get("category_id"),)).fetchone()
+    est = measures.from_phone(est_raw, slot["slot"] if slot else None)
     p["measures_est"] = est
     p["measures"] = measures.apply(db, est)
     p["cutout_px_cm"] = saved.get("px_cm")
@@ -146,7 +141,8 @@ async def upload_photo(photo: UploadFile = File(...), cutout: UploadFile | None 
                        px_cm: float | None = Form(None), measures_est: str | None = Form(None), db=Depends(get_db)):
     """Primo passo del nuovo capo: salva la foto e propone gli attributi."""
     saved = images.save_upload(await photo.read(), await cutout.read() if cutout else None, px_cm=px_cm)
-    proposal = _propose(db, saved, None, _est(measures_est, None))
+    proposal = _propose(db, saved, None, measures_est)
+    proposal["measures_raw"] = measures_est  # per ricalcolare se cambi categoria
     return {"photo": saved["photo"], "cutout": saved["cutout"], "proposal": proposal}
 
 
@@ -169,27 +165,28 @@ async def quick_add(photo: UploadFile = File(...), cutout: UploadFile | None = F
         raise HTTPException(400, "Scegli la categoria: per farla riconoscere all'app serve la chiave Anthropic")
     saved = images.save_upload(await photo.read(), await cutout.read() if cutout else None, px_cm=px_cm)
     slot_cat = cat
-    p = _propose(db, saved, cat, {})
+    p = _propose(db, saved, cat, measures_est)
     if not cat:
         slot_cat = row(db.execute("SELECT * FROM categories WHERE id = ?", (p.get("category_id"),)))
         if not slot_cat:
             # la visione non ha risposto: entra come "da sistemare" nella prima categoria, la correggi tu
             slot_cat = row(db.execute("SELECT * FROM categories ORDER BY sort, id LIMIT 1"))
             p.update(category_id=slot_cat["id"], formality=slot_cat["default_formality"], weight=slot_cat["default_weight"])
-    est = _est(measures_est, slot_cat["slot"])
-    p["measures_est"], p["measures"] = est, measures.apply(db, est)
+            est = measures.from_phone(measures_est, slot_cat["slot"])
+            p["measures_est"], p["measures"] = est, measures.apply(db, est)
+    est = p["measures_est"]
     base = p.get("name") or f"{slot_cat['name'].capitalize()} {p['color_family']}"
     same = db.execute("SELECT COUNT(*) AS n FROM garments WHERE name = ? OR name LIKE ?",
                       (base, base + " %")).fetchone()["n"]
     name = f"{base} {same + 1}" if same else base
     city = city_id or get_setting(db, "home_city_id", 1)
     gid = db.insert(
-        f"INSERT INTO garments({COLS}, to_review, measures, measures_est, cutout_px_cm, upload_key) "
-        f"VALUES ({','.join('?' * 26)})",
+        f"INSERT INTO garments({COLS}, to_review, measures, measures_est, cutout_px_cm, upload_key, measures_raw) "
+        f"VALUES ({','.join('?' * 27)})",
         (name, slot_cat["id"], None, p["color_hex"], p["color_family"], json.dumps(p["colors"]), p["pattern"],
          p["formality"], p["weight"], p.get("material"), 0 if (p.get("material") or "").lower().find("scamosc") >= 0 else 1,
          0, None, None, None, None, "pulito", city, saved["photo"], saved["cutout"], None, 1,
-         json.dumps(p["measures"]), json.dumps(est), p["cutout_px_cm"], upload_key))
+         json.dumps(p["measures"]), json.dumps(est), p["cutout_px_cm"], upload_key, measures_est))
     return {"id": gid, "name": name, "cutout": saved["cutout"], "source": p["source"], "measures": p["measures"]}
 
 
@@ -225,6 +222,7 @@ class GarmentIn(BaseModel):
     measures: dict = {}
     measures_hand: list[str] = []
     measures_est: dict | None = None    # solo alla creazione: la stima grezza dalla foto
+    measures_raw: str | None = None     # solo alla creazione: stime del telefono per ogni gruppo di capi
     cutout_px_cm: float | None = None   # solo alla creazione
 
 
@@ -241,6 +239,22 @@ COLS = ("name, category_id, set_key, color_hex, color_family, colors, pattern, f
         "rain_ok, rain_gear, size, brand, price_eur, bought_on, status, city_id, photo, cutout, notes")
 
 
+def _regroup(db, gid: int, b: GarmentIn) -> None:
+    """Hai cambiato tipo di capo (es. da camicia a pantalone): le misure stimate dalla foto si rileggono
+    per il tipo nuovo. Quelle prese a mano restano."""
+    old = row(db.execute("SELECT g.measures_raw, c.slot FROM garments g JOIN categories c ON c.id = g.category_id "
+                         "WHERE g.id = ?", (gid,)))
+    new = db.execute("SELECT slot FROM categories WHERE id = ?", (b.category_id,)).fetchone()
+    if not old or not new or not old["measures_raw"]:
+        return
+    if measures.GROUP.get(old["slot"]) == measures.GROUP.get(new["slot"]):
+        return
+    est = measures.from_phone(old["measures_raw"], new["slot"])
+    db.execute("UPDATE garments SET measures_est = ? WHERE id = ?", (json.dumps(est), gid))
+    hand = {k: v for k, v in b.measures.items() if k in b.measures_hand}
+    b.measures = {**measures.apply(db, est), **hand}
+
+
 def _measure_values(db, b: GarmentIn):
     slot = db.execute("SELECT slot FROM categories WHERE id = ?", (b.category_id,)).fetchone()
     m = measures.clean(b.measures, slot["slot"] if slot else None)
@@ -249,10 +263,10 @@ def _measure_values(db, b: GarmentIn):
 
 @router.post("/garments")
 def create_garment(body: GarmentIn, wishlist_id: int | None = None, db=Depends(get_db)):
-    gid = db.insert(f"INSERT INTO garments({COLS}, measures, measures_hand, measures_est, cutout_px_cm) "
-                    f"VALUES ({','.join('?' * 25)})",
+    gid = db.insert(f"INSERT INTO garments({COLS}, measures, measures_hand, measures_est, cutout_px_cm, measures_raw) "
+                    f"VALUES ({','.join('?' * 26)})",
                     (*_garment_values(body), *_measure_values(db, body),
-                     json.dumps(measures.clean(body.measures_est or {})), body.cutout_px_cm))
+                     json.dumps(measures.clean(body.measures_est or {})), body.cutout_px_cm, body.measures_raw))
     if wishlist_id:
         db.execute("UPDATE wishlist SET status = 'comprato', garment_id = ? WHERE id = ?", (gid, wishlist_id))
     return {"id": gid}
@@ -274,6 +288,7 @@ def get_garment(gid: int, db=Depends(get_db)):
 @router.put("/garments/{gid}")
 def update_garment(gid: int, body: GarmentIn, db=Depends(get_db)):
     sets = ", ".join(f"{c.strip()} = ?" for c in COLS.split(","))
+    _regroup(db, gid, body)
     db.execute(f"UPDATE garments SET {sets}, measures = ?, measures_hand = ?, to_review = 0 WHERE id = ?",
                (*_garment_values(body), *_measure_values(db, body), gid))
     return {"ok": True}
