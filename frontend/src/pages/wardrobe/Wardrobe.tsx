@@ -38,6 +38,9 @@ export default function Wardrobe() {
           {todo === 1 ? "1 capo importato da controllare" : `${todo} capi importati da controllare`} →
         </Link>
       )}
+      <p className="mb-3 text-xs text-muted-foreground">
+        Prima di fotografare tanti capi leggi <Link to="/guida-foto" className="underline">come fare le foto</Link>: con un foglio A4 accanto l'app ricava anche le misure.
+      </p>
       <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
         {Object.entries(SLOTS).map(([k, v]) => (
           <button key={k} onClick={() => setSlot(k)}

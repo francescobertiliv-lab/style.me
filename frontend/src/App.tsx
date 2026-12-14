@@ -22,6 +22,8 @@ import Return from "@/pages/trips/Return";
 import Templates from "@/pages/trips/Templates";
 import Kits from "@/pages/kits/Kits";
 import Style from "@/pages/style/Style";
+import FitView from "@/pages/style/FitView";
+import PhotoGuide from "@/pages/PhotoGuide";
 
 const tabs = [
   { to: "/", label: "Domani", icon: CalendarDays },
@@ -46,7 +48,7 @@ export default function App() {
   if (pathname === "/benvenuto") return <Welcome />;
   if (!me) return null;
   const goto = me.needs_setup ? "/benvenuto" : !me.logged_in ? "/login"
-    : !me.onboarded && !pathname.startsWith("/guardaroba/nuovo") && !pathname.startsWith("/guardaroba/importa") && !pathname.startsWith("/guardaroba/da-sistemare") ? "/benvenuto" : null;
+    : !me.onboarded && !pathname.startsWith("/guardaroba/nuovo") && !pathname.startsWith("/guardaroba/importa") && !pathname.startsWith("/guardaroba/da-sistemare") && pathname !== "/guida-foto" ? "/benvenuto" : null;
   // Si reindirizza solo con una risposta fresca, letta per questa pagina.
   if (goto && goto !== pathname) return me.path === pathname ? <Navigate to={goto} replace /> : null;
   if (pathname === "/login") return <Login />;
@@ -80,6 +82,8 @@ export default function App() {
           <Route path="/stile" element={<Style />} />
           <Route path="/stile/:tab" element={<Style />} />
           <Route path="/impostazioni" element={<Settings />} />
+          <Route path="/guida-foto" element={<PhotoGuide />} />
+          <Route path="/addosso/:id" element={<FitView />} />
           <Route path="*" element={<Tomorrow />} />
         </Routes>
       </main>

@@ -190,6 +190,20 @@ async def quick_add(photo: UploadFile = File(...), cutout: UploadFile | None = F
     return {"id": gid, "name": name, "cutout": saved["cutout"], "source": p["source"], "measures": p["measures"]}
 
 
+@router.post("/measures/recalibrate")
+def recalibrate(db=Depends(get_db)):
+    """Applica la taratura di oggi alle stime dei capi già caricati. Le misure a mano non si toccano."""
+    n = 0
+    for g in rows(db.execute("SELECT id, measures, measures_est, measures_hand FROM garments "
+                             "WHERE archived = 0 AND measures_est <> '{}'")):
+        est, cur, hand = json.loads(g["measures_est"]), json.loads(g["measures"]), json.loads(g["measures_hand"])
+        new = {**cur, **{k: v for k, v in measures.apply(db, est).items() if k not in hand}}
+        if new != cur:
+            db.execute("UPDATE garments SET measures = ? WHERE id = ?", (json.dumps(new), g["id"]))
+            n += 1
+    return {"updated": n}
+
+
 @router.get("/measures/calibration")
 def measure_calibration(db=Depends(get_db)):
     """Taratura: per ogni misura, quanti capi hai misurato a mano e quanto correggiamo la foto."""

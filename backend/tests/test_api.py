@@ -176,7 +176,9 @@ def test_evening_once(client, monkeypatch):
     wardrobe(client)
     from app import db
     with db.session() as conn:
-        evening = datetime.combine(date.today(), datetime.min.time()).replace(hour=20, minute=35)
+        # data fissa in una settimana di commissione a Bruxelles: con date.today() il test cadeva
+        # nelle sere prima di una plenaria a Strasburgo, dove il guardaroba di prova non ha capi
+        evening = datetime(2026, 12, 1, 20, 35)
         first = jobs.tick(conn, evening)
         second = jobs.tick(conn, evening + timedelta(minutes=10))
         assert "evening" in first and "evening" not in second
@@ -355,3 +357,24 @@ def test_measures_follow_category(client):
     c.put(f"/api/garments/{g['id']}", json={**body, "category_id": cats["chino"], "measures": g["measures"]})
     g = c.get(f"/api/garments/{g['id']}").json()
     assert g["measures"] == {"lunghezza": 104, "vita": 43, "fondo": 19} and g["measures_est"]["vita"] == 43
+
+
+def test_recalibrate(client):
+    import json
+    c = client
+    cats = {x["name"]: x["id"] for x in c.get("/api/categories").json()}
+    ids = []
+    for i in range(4):
+        r = c.post("/api/garments/quick", data={"category_id": str(cats["camicia"]),
+                                               "measures_est": json.dumps({"lunghezza": 70 + i})},
+                   files={"photo": ("p.jpg", photo((175, 200, 230)), "image/jpeg")}).json()
+        ids.append(r["id"])
+    for gid in ids[:3]:
+        g = c.get(f"/api/garments/{gid}").json()
+        body = {k: g[k] for k in ("name", "category_id", "color_hex", "color_family", "pattern", "formality",
+                                  "weight", "city_id", "photo", "cutout")}
+        c.put(f"/api/garments/{gid}", json={**body, "measures": {"lunghezza": round(g["measures_est"]["lunghezza"] * 1.05, 1)},
+                                             "measures_hand": ["lunghezza"]})
+    assert c.post("/api/measures/recalibrate").json()["updated"] == 1
+    assert c.get(f"/api/garments/{ids[3]}").json()["measures"]["lunghezza"] == 76.5  # 73 × 1,05 = 76,65
+    assert c.get(f"/api/garments/{ids[0]}").json()["measures"]["lunghezza"] == 73.5  # a mano: non cambia
