@@ -22,8 +22,11 @@ def _remove_white(img: Image.Image, threshold: int = 235) -> Image.Image:
     return out
 
 
-def save_upload(data: bytes, cutout: bytes | None = None, kind: str = "garment") -> dict:
-    """Salva foto originale e ritaglio. Ritorna i percorsi e l'immagine ritagliata."""
+def save_upload(data: bytes, cutout: bytes | None = None, kind: str = "garment", px_cm: float | None = None) -> dict:
+    """Salva foto originale e ritaglio. Ritorna i percorsi e l'immagine ritagliata.
+
+    px_cm: pixel per cm del ritaglio che arriva dal telefono (raddrizzato col foglio A4).
+    Il ritaglio qui si rimpicciolisce: ricalcoliamo la scala per l'immagine salvata."""
     img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
     img.thumbnail((MAX_SIDE, MAX_SIDE))
     name = f"{kind}-{uuid.uuid4().hex[:12]}"
@@ -36,11 +39,13 @@ def save_upload(data: bytes, cutout: bytes | None = None, kind: str = "garment")
     bbox = cut.getchannel("A").getbbox()
     if bbox:
         cut = cut.crop(bbox)
+    before = cut.width
     cut.thumbnail((800, 800))
+    scale = px_cm * cut.width / before if px_cm and cutout and before else None
     buf = io.BytesIO()
     cut.save(buf, "PNG", optimize=True)
     cut_path = storage.put(f"cutouts/{name}.png", buf.getvalue(), "image/png")
-    return {"photo": photo, "cutout": cut_path, "image": cut}
+    return {"photo": photo, "cutout": cut_path, "image": cut, "px_cm": round(scale, 4) if scale else None}
 
 
 def propose_attributes(conn, cut: Image.Image) -> dict:

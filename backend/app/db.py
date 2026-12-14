@@ -131,7 +131,16 @@ def init_db(url: str | Path | None = None) -> None:
 
 
 # Colonne aggiunte dopo la prima versione: (tabella, colonna, definizione).
-MIGRATIONS = [("garments", "to_review", "INTEGER NOT NULL DEFAULT 0")]
+MIGRATIONS = [
+    ("garments", "to_review", "INTEGER NOT NULL DEFAULT 0"),
+    ("garments", "measures", "TEXT NOT NULL DEFAULT '{}'"),
+    ("garments", "measures_est", "TEXT NOT NULL DEFAULT '{}'"),
+    ("garments", "measures_hand", "TEXT NOT NULL DEFAULT '[]'"),
+    ("garments", "cutout_px_cm", "REAL"),
+    ("garments", "upload_key", "TEXT"),
+    ("profile", "body", "TEXT NOT NULL DEFAULT '{}'"),
+    ("profile", "body_photos", "TEXT NOT NULL DEFAULT '{}'"),
+]
 
 
 def _migrate(conn) -> None:

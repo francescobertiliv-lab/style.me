@@ -40,6 +40,13 @@ def resend_key(body: Key, db=Depends(get_db)):
     return {"ok": True}
 
 
+@router.put("/settings/anthropic-key")
+def anthropic_key(body: Key, db=Depends(get_db)):
+    """Chiave Anthropic per leggere i tag dalle foto. Vuota = visione spenta. Non torna mai indietro."""
+    set_setting(db, "anthropic_api_key", body.key.strip())
+    return {"ok": True}
+
+
 @router.get("/status")
 def status(db=Depends(get_db)):
     return {
@@ -48,6 +55,7 @@ def status(db=Depends(get_db)):
         "mail_to": notify.mail_config(db)["to"],
         "push": bool(config.VAPID_PUBLIC_KEY),
         "photos": "supabase" if config.SUPABASE_URL else "locale",
+        "vision": bool(get_setting(db, "anthropic_api_key")),
         "last_evening": get_setting(db, "last_evening"),
         "log": rows(db.execute("SELECT * FROM notification_log ORDER BY id DESC LIMIT 10")),
     }
