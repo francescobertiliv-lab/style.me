@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Field, PageTitle, inputCls } from "@/components/Section";
 
 type S = { notify_time: string; trip_alert_days: number; the361_url: string; home_city_id: number; timezone: string };
-type Status = { calendar: { ok?: boolean; message?: string; at?: string }; mail: boolean; push: boolean; photos: string;
+type Status = { calendar: { ok?: boolean; message?: string; at?: string }; mail: boolean; push: boolean; photos: string; vision: boolean;
   last_evening: string | null; log: { id: number; sent_at: string; kind: string; title: string }[] };
 type Cal = { weeks: { week_start: string; week_type: string }[]; labels: Record<string, string> };
 const DAYS = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
@@ -19,6 +19,7 @@ export default function Settings() {
   const { data: rules, reload: reloadRules } = useApi<{ week_type: string; weekday: number; dress_code: string }[]>("/dress-rules");
   const [f, setF] = useState<S | null>(null);
   const [msg, setMsg] = useState("");
+  const [key, setKey] = useState("");
   useEffect(() => { if (data) setF(data); }, [data]);
   if (!f) return null;
 
@@ -60,6 +61,23 @@ export default function Settings() {
           <p className="rounded-md bg-muted p-2 text-xs">Su iPhone le notifiche push funzionano solo dall'app sulla schermata Home: tocca Condividi, poi “Aggiungi alla schermata Home”, e apri Style.me da lì.</p>
         )}
         {msg && <p className="text-muted-foreground">{msg}</p>}
+      </CardContent></Card>
+
+      <Card><CardContent className="space-y-2 pt-4 text-sm">
+        <p className="font-medium">Tag automatici dalle foto</p>
+        <p className="text-muted-foreground">
+          {st?.vision ? "Attivi: Claude Opus 5.5 legge categoria, colore, tessuto, fantasia, stagione e formalità dal ritaglio del capo. Circa 1 centesimo a foto."
+            : "Spenti: l'app usa solo colore e forma. Per attivarli, crea una chiave su console.anthropic.com (API Keys) e incollala qui."}
+        </p>
+        <div className="flex gap-2">
+          <input className={inputCls} type="password" autoComplete="off" placeholder={st?.vision ? "Chiave salvata (nuova per cambiarla)" : "sk-ant-…"}
+            value={key} onChange={(e) => setKey(e.target.value)} />
+          <Button size="sm" className="h-11" disabled={!key.trim()} onClick={() => act("Chiave Anthropic", async () => { await api.put("/settings/anthropic-key", { key }); setKey(""); })}>Salva</Button>
+        </div>
+        {st?.vision && (
+          <Button size="sm" variant="ghost" onClick={() => act("Tag automatici spenti", () => api.put("/settings/anthropic-key", { key: "" }))}>Spegni e cancella la chiave</Button>
+        )}
+        <p className="text-xs text-muted-foreground">Al servizio va solo il ritaglio del capo, mai le tue foto. La chiave resta nel database e l'app non la mostra più.</p>
       </CardContent></Card>
 
       <Card><CardContent className="space-y-2 pt-4 text-sm">

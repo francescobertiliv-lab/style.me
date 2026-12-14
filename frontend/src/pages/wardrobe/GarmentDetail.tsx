@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Pencil, Scissors, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Pencil, PersonStanding, Ruler, Scissors, Trash2 } from "lucide-react";
+import { MEASURE_KEYS, measureLabel } from "@/components/Measures";
 import { api, STATUS_LABEL, type City, type Garment } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { formatDay, media } from "@/lib/utils";
@@ -53,6 +55,7 @@ export default function GarmentDetail() {
       pattern: g.pattern, formality: g.formality, weight: g.weight, material: g.material ?? "", rain_ok: g.rain_ok,
       rain_gear: g.rain_gear, set_key: g.set_key ?? "", size: g.size ?? "", brand: g.brand ?? "",
       price_eur: g.price_eur?.toString() ?? "", status: g.status, city_id: g.city_id, photo: g.photo, cutout: g.cutout, notes: g.notes ?? "",
+      measures: g.measures ?? {}, measures_hand: g.measures_hand ?? [], measures_est: g.measures_est,
     };
     return (
       <div>
@@ -82,6 +85,27 @@ export default function GarmentDetail() {
         {g.material && <Badge>{g.material}</Badge>}
         {g.set_key && <Badge tone="accent">{g.set_key}</Badge>}
       </div>
+
+      {(MEASURE_KEYS[g.slot] ?? []).length > 0 && (
+        <Card>
+          <CardContent className="space-y-2 pt-4 text-sm">
+            <p className="flex items-center gap-2 font-medium"><Ruler className="h-4 w-4" />Misure (capo steso)</p>
+            {Object.keys(g.measures ?? {}).length ? (
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                {MEASURE_KEYS[g.slot].filter((k) => g.measures[k] != null).map((k) => (
+                  <p key={k}>
+                    {measureLabel(k, g.slot)[0]}: <b>{String(g.measures[k]).replace(".", ",")} cm</b>{" "}
+                    <span className="text-xs text-muted-foreground">{g.measures_hand?.includes(k) ? "a mano" : "dalla foto ±2"}</span>
+                  </p>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted-foreground">Nessuna misura. Rifai la foto col foglio A4 accanto o scrivile con il tasto modifica.</p>
+            )}
+            <Link to={`/addosso/${g.id}`}><Button variant="outline" size="sm" className="mt-1"><PersonStanding className="h-4 w-4" />Vedi addosso</Button></Link>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent className="space-y-3 pt-4">

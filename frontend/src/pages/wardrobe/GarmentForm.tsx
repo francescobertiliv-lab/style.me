@@ -3,12 +3,16 @@ import type { Category, City, ColorFamily } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { Field, inputCls } from "@/components/Section";
 import { Button } from "@/components/ui/button";
+import { MEASURE_KEYS, MeasuresEditor } from "@/components/Measures";
+import { measureGroup } from "@/lib/garmentPhoto";
 
 export type GarmentDraft = {
   name: string; category_id: number | ""; color_hex: string; color_family: string; colors: { hex: string; share: number }[];
   pattern: string; formality: number; weight: number; material: string; rain_ok: number; rain_gear: number;
   set_key: string; size: string; brand: string; price_eur: string; status: string; city_id: number | "";
   photo: string; cutout: string | null; notes: string;
+  measures: Record<string, number>; measures_hand: string[];
+  measures_est?: Record<string, number>; measures_raw?: string | null; cutout_px_cm?: number | null;
 };
 
 const PATTERNS = ["tinta unita", "righe", "quadri", "gessato", "regimental", "pois", "fantasia"];
@@ -27,7 +31,8 @@ export function GarmentForm({ initial, onSubmit, submitLabel }: {
 
   function pickCategory(id: number) {
     const c = cats?.find((x) => x.id === id);
-    setD((x) => ({ ...x, category_id: id, ...(c ? { formality: c.default_formality, weight: c.default_weight } : {}) }));
+    setD((x) => ({ ...x, category_id: id, ...(c ? { formality: c.default_formality, weight: c.default_weight } : {}),
+      ...(c ? regroup(x, c.slot) : {}) }));
   }
 
   async function submit(e: React.FormEvent) {
@@ -87,6 +92,10 @@ export function GarmentForm({ initial, onSubmit, submitLabel }: {
         <label className="flex items-center gap-2"><input type="checkbox" checked={!d.rain_ok} onChange={(e) => set("rain_ok", e.target.checked ? 0 : 1)} />Da evitare con la pioggia</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={!!d.rain_gear} onChange={(e) => set("rain_gear", e.target.checked ? 1 : 0)} />Va bene con la pioggia (cappotto, impermeabile)</label>
       </div>
+      {cats?.find((c) => c.id === d.category_id) && (
+        <MeasuresEditor slot={cats.find((c) => c.id === d.category_id)!.slot} value={d.measures} hand={d.measures_hand}
+          est={d.measures_est} onChange={(measures, measures_hand) => setD((x) => ({ ...x, measures, measures_hand }))} />
+      )}
       <details className="rounded-lg border border-border bg-card p-3 text-sm">
         <summary className="cursor-pointer font-medium">Altri dettagli</summary>
         <div className="mt-3 space-y-3">
@@ -102,6 +111,21 @@ export function GarmentForm({ initial, onSubmit, submitLabel }: {
       <Button type="submit" className="w-full" disabled={busy}>{busy ? "Salvo…" : submitLabel}</Button>
     </form>
   );
+}
+
+/** Stime della foto per il tipo di capo scelto (il telefono le manda per gruppo). Le misure a mano restano. */
+function regroup(d: GarmentDraft, slot: string): Partial<GarmentDraft> {
+  if (!d.measures_raw) return {};
+  try {
+    const raw = JSON.parse(d.measures_raw) as Record<string, Record<string, number>>;
+    const group = measureGroup(slot);
+    const est = (group && raw[group]) || {};
+    const hand = Object.fromEntries(Object.entries(d.measures).filter(([k]) => d.measures_hand.includes(k)));
+    const keep = Object.fromEntries(Object.entries(est).filter(([k]) => (MEASURE_KEYS[slot] ?? []).includes(k)));
+    return { measures_est: keep, measures: { ...keep, ...hand } };
+  } catch {
+    return {};
+  }
 }
 
 export function toPayload(d: GarmentDraft) {

@@ -124,8 +124,35 @@ def init_db(url: str | Path | None = None) -> None:
                 conn.executescript(schema)
                 conn.executescript(seed)
             conn.commit()
+        _migrate(conn)
+        conn.commit()
     finally:
         conn.close()
+
+
+# Colonne aggiunte dopo la prima versione: (tabella, colonna, definizione).
+MIGRATIONS = [
+    ("garments", "to_review", "INTEGER NOT NULL DEFAULT 0"),
+    ("garments", "measures", "TEXT NOT NULL DEFAULT '{}'"),
+    ("garments", "measures_est", "TEXT NOT NULL DEFAULT '{}'"),
+    ("garments", "measures_hand", "TEXT NOT NULL DEFAULT '[]'"),
+    ("garments", "cutout_px_cm", "REAL"),
+    ("garments", "upload_key", "TEXT"),
+    ("garments", "measures_raw", "TEXT"),
+    ("profile", "body", "TEXT NOT NULL DEFAULT '{}'"),
+    ("profile", "body_photos", "TEXT NOT NULL DEFAULT '{}'"),
+]
+
+
+def _migrate(conn) -> None:
+    """Aggiunge le colonne nuove ai database già creati, senza toccare i dati."""
+    for table, col, ddl in MIGRATIONS:
+        if conn.pg:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {ddl}")
+        else:
+            cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            if col not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
 
 @contextmanager

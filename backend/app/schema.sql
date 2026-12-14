@@ -65,10 +65,17 @@ CREATE TABLE garments (
   city_id      INTEGER NOT NULL REFERENCES cities(id),
   photo        TEXT NOT NULL,            -- foto originale
   cutout       TEXT,                     -- PNG scontornato
+  measures     TEXT NOT NULL DEFAULT '{}', -- JSON: misure in cm confermate {"lunghezza": 74, ...}
+  measures_est TEXT NOT NULL DEFAULT '{}', -- JSON: stima grezza dalla foto col foglio A4 (serve alla taratura)
+  measures_hand TEXT NOT NULL DEFAULT '[]', -- JSON: quali misure hai preso a mano col metro
+  cutout_px_cm REAL,                     -- pixel per cm del ritaglio raddrizzato
+  measures_raw TEXT,                     -- stime del telefono per ogni gruppo (servono se cambi tipo di capo)
+  upload_key   TEXT,                     -- chiave della foto caricata in serie: evita doppioni se il telefono riprova
   model_glb    TEXT,                     -- fase 2, facoltativo
   model_status TEXT CHECK (model_status IN ('in_coda','pronto','fallito')),
   notes        TEXT,
   archived     INTEGER NOT NULL DEFAULT 0,
+  to_review    INTEGER NOT NULL DEFAULT 0, -- 1 = caricato in serie, da controllare
   created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX garments_available ON garments(status, city_id) WHERE archived = 0;
@@ -240,7 +247,9 @@ CREATE TABLE profile (
   sizes      TEXT NOT NULL DEFAULT '{}', -- JSON: {"camicia":..., "giacca":..., "pantalone":..., "scarpe":...}
   fit_notes  TEXT,                       -- orlo, lunghezza giacca, spalle, niente oversize
   budget_min INTEGER,
-  budget_max INTEGER
+  budget_max INTEGER,
+  body       TEXT NOT NULL DEFAULT '{}', -- JSON: misure del corpo in cm (spalle, petto, vita, interno_gamba, manica)
+  body_photos TEXT NOT NULL DEFAULT '{}' -- JSON: {"fronte": {photo, px_cm, top, bottom, cx}, "profilo": {...}}
 );
 
 -- La palette stimata e, in seguito, quella della consulente (attiva = 1 una sola).

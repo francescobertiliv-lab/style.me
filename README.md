@@ -14,6 +14,8 @@ Il piano iniziale (database, cartelle, schermate) è in [docs/piano.md](docs/pia
 - **Sveglia**: GitHub Actions chiama l'app ogni 15 minuti la sera e una volta al mattino. Il cron di Vercel fa da riserva una volta al giorno.
 - **Calendario PE**: da the361. Il 2026 è già caricato. Quando the361 pubblica `calendar.json`, l'app lo legge da sola.
 - **Meteo**: Open-Meteo, gratis e senza chiave.
+- **Misure dei capi**: dalla foto, con un foglio A4 accanto al capo. Il telefono trova il foglio, raddrizza la prospettiva e stima lunghezza, petto, vita, interno gamba (±2-3 cm). Con 3-5 capi misurati a mano l'app corregge l'errore. Guida nell'app: `/guida-foto`.
+- **Tag dalle foto** (facoltativi): Claude Opus 5.5 legge categoria, colore, tessuto, fantasia, stagione e formalità dal ritaglio del capo. Si accende incollando la chiave Anthropic nelle Impostazioni; senza chiave restano le regole gratuite. Gli abbinamenti restano a regole.
 
 ## Provarla sul tuo computer
 

@@ -1,12 +1,13 @@
 """Profilo, palette, regole di stile, analisi, suggerimenti, prova, lista desideri."""
 import json
+import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from ..auth import require_user
 from ..db import get_db, row, rows
-from ..services import images, shopping
+from ..services import images, shopping, storage
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_user)])
 
@@ -15,6 +16,8 @@ router = APIRouter(prefix="/api", dependencies=[Depends(require_user)])
 def profile(db=Depends(get_db)):
     p = row(db.execute("SELECT * FROM profile WHERE id = 1"))
     p["sizes"] = json.loads(p["sizes"] or "{}")
+    p["body"] = json.loads(p.get("body") or "{}")
+    p["body_photos"] = json.loads(p.get("body_photos") or "{}")
     return p
 
 
@@ -26,14 +29,53 @@ class ProfileIn(BaseModel):
     fit_notes: str | None = None
     budget_min: int | None = None
     budget_max: int | None = None
+    body: dict | None = None   # None = non toccare le misure del corpo
+
+
+BODY_KEYS = ("spalle", "petto", "vita", "fianchi", "interno_gamba", "manica", "collo")
 
 
 @router.put("/profile")
 def save_profile(body: ProfileIn, db=Depends(get_db)):
-    db.execute("UPDATE profile SET height_cm=?, build=?, coloring=?, sizes=?, fit_notes=?, budget_min=?, budget_max=? "
-               "WHERE id = 1", (body.height_cm, body.build, body.coloring, json.dumps(body.sizes), body.fit_notes,
-                                body.budget_min, body.budget_max))
+    if body.body is None:
+        old = row(db.execute("SELECT body FROM profile WHERE id = 1"))
+        body.body = json.loads(old["body"] or "{}")
+    measures = {}
+    for k in BODY_KEYS:
+        try:
+            v = float(body.body.get(k))
+        except (TypeError, ValueError):
+            continue
+        if 0 < v < 250:
+            measures[k] = round(v, 1)
+    db.execute("UPDATE profile SET height_cm=?, build=?, coloring=?, sizes=?, fit_notes=?, budget_min=?, budget_max=?, "
+               "body=? WHERE id = 1", (body.height_cm, body.build, body.coloring, json.dumps(body.sizes), body.fit_notes,
+                                       body.budget_min, body.budget_max, json.dumps(measures)))
     return {"ok": True}
+
+
+@router.post("/profile/body-photo")
+async def body_photo(view: str = Form(...), photo: UploadFile = File(...), top: float = Form(...),
+                     bottom: float = Form(...), cx: float = Form(...), db=Depends(get_db)):
+    """Tua foto intera (fronte o profilo). top, bottom e cx sono in pixel della foto:
+    testa, pianta dei piedi e centro del corpo. La scala viene dalla tua altezza."""
+    if view not in ("fronte", "profilo"):
+        raise HTTPException(400, "Vista non valida")
+    p = row(db.execute("SELECT height_cm, body_photos FROM profile WHERE id = 1"))
+    if not p["height_cm"]:
+        raise HTTPException(400, "Prima scrivi la tua altezza")
+    if bottom - top < 100:
+        raise HTTPException(400, "Non trovo testa e piedi nella foto")
+    data = await photo.read()
+    path = storage.put(f"body/{view}-{uuid.uuid4().hex[:10]}.jpg", data, "image/jpeg")
+    photos = json.loads(p["body_photos"] or "{}")
+    old = photos.get(view, {}).get("photo")
+    photos[view] = {"photo": path, "top": top, "bottom": bottom, "cx": cx,
+                    "px_cm": round((bottom - top) / p["height_cm"], 4)}
+    db.execute("UPDATE profile SET body_photos = ? WHERE id = 1", (json.dumps(photos),))
+    if old:
+        storage.delete(old)
+    return photos[view]
 
 
 @router.get("/palettes")

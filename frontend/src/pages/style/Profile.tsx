@@ -4,16 +4,18 @@ import { useApi } from "@/lib/hooks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Field, inputCls } from "@/components/Section";
+import { BodyMeasures, BodyPhotos, type BodyPhoto } from "./BodyCard";
 
 type Prof = { height_cm: number | null; build: string | null; coloring: string | null; sizes: Record<string, string>;
-  fit_notes: string | null; budget_min: number | null; budget_max: number | null };
+  fit_notes: string | null; budget_min: number | null; budget_max: number | null;
+  body: Record<string, number>; body_photos: Partial<Record<"fronte" | "profilo", BodyPhoto>> };
 type Palette = { id: number; name: string; source: string; active: number; colors: { family: string; role: string; hex: string }[] };
 type Rule = { id: number; kind: string; params: Record<string, unknown>; description: string; active: number };
 const SIZE_KEYS = ["camicia", "giacca", "pantalone", "scarpe", "maglia"];
 const ROLES = [["", "—"], ["base", "base"], ["da_aggiungere", "da aggiungere"], ["evita", "da evitare"]];
 
 export default function Profile() {
-  const { data: p } = useApi<Prof>("/profile");
+  const { data: p, reload: reloadProfile } = useApi<Prof>("/profile");
   const { data: palettes, reload: reloadPal } = useApi<Palette[]>("/palettes");
   const { data: fams } = useApi<ColorFamily[]>("/color-families");
   const { data: rules, reload: reloadRules } = useApi<Rule[]>("/style-rules");
@@ -26,6 +28,7 @@ export default function Profile() {
 
   async function save() {
     await api.put("/profile", f);
+    reloadProfile();
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   }
@@ -58,6 +61,15 @@ export default function Profile() {
         </div>
         <Button onClick={save}>{saved ? "Salvato" : "Salva"}</Button>
       </CardContent></Card>
+
+      <Card><CardContent className="space-y-3 pt-4">
+        <p className="font-medium">Misure del corpo</p>
+        <p className="text-xs text-muted-foreground">In cm. Le prende la sarta in cinque minuti, una volta sola.</p>
+        <BodyMeasures value={f.body ?? {}} onChange={(body) => setF({ ...f, body })} />
+        <Button onClick={save}>{saved ? "Salvato" : "Salva"}</Button>
+      </CardContent></Card>
+
+      <BodyPhotos height={p?.height_cm ?? null} photos={p?.body_photos ?? {}} onSaved={reloadProfile} />
 
       <Card><CardContent className="space-y-3 pt-4">
         <div className="flex items-center justify-between">

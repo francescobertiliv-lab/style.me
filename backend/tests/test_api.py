@@ -176,7 +176,9 @@ def test_evening_once(client, monkeypatch):
     wardrobe(client)
     from app import db
     with db.session() as conn:
-        evening = datetime.combine(date.today(), datetime.min.time()).replace(hour=20, minute=35)
+        # data fissa in una settimana di commissione a Bruxelles: con date.today() il test cadeva
+        # nelle sere prima di una plenaria a Strasburgo, dove il guardaroba di prova non ha capi
+        evening = datetime(2026, 12, 1, 20, 35)
         first = jobs.tick(conn, evening)
         second = jobs.tick(conn, evening + timedelta(minutes=10))
         assert "evening" in first and "evening" not in second
@@ -202,3 +204,177 @@ def test_first_run_setup(tmp_path, monkeypatch):
     assert st["mail_to"] == "me@example.com" and st["mail"] is False  # manca il mittente
     c2 = TestClient(main.app)
     assert c2.post("/api/auth/login", json={"password": "lunga-abbastanza"}).status_code == 200
+
+
+def test_quick_import(client):
+    c = client
+    cats = {x["name"]: x["id"] for x in c.get("/api/categories").json()}
+    names = []
+    for _ in range(2):
+        r = c.post("/api/garments/quick", data={"category_id": str(cats["camicia"])},
+                   files={"photo": ("p.jpg", photo((175, 200, 230)), "image/jpeg")})
+        assert r.status_code == 200, r.text
+        names.append(r.json()["name"])
+    assert names[0].startswith("Camicia ") and names[1] == names[0] + " 2"
+    todo = c.get("/api/garments?to_review=1").json()
+    assert len(todo) == 2 and all(g["category"] == "camicia" and g["formality"] == 4 for g in todo)
+    # entra subito nel guardaroba
+    assert len(c.get("/api/garments").json()) == 2
+    c.post(f"/api/garments/{todo[0]['id']}/reviewed")
+    g = c.get(f"/api/garments/{todo[1]['id']}").json()
+    body = {k: g[k] for k in ("category_id", "color_hex", "color_family", "pattern", "formality", "weight",
+                              "city_id", "photo", "cutout")}
+    assert c.put(f"/api/garments/{g['id']}", json={**body, "name": "Camicia oxford azzurra"}).status_code == 200
+    assert c.get("/api/garments?to_review=1").json() == []
+
+
+def cutout_png(size=(300, 500)):
+    im = Image.new("RGBA", size, (0, 0, 0, 0))
+    ImageDraw.Draw(im).rectangle([20, 20, size[0] - 20, size[1] - 20], fill=(30, 40, 90, 255))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_measures_and_calibration(client):
+    """Misure stimate dalla foto, doppioni evitati, taratura con i capi misurati a mano."""
+    import json
+    c = client
+    cats = {x["name"]: x["id"] for x in c.get("/api/categories").json()}
+    ids = []
+    for i, real in enumerate([72.0, 74.0, 76.0]):
+        est = real / 1.04  # la foto sottostima del 4% circa
+        data = {"category_id": str(cats["camicia"]), "px_cm": "5", "upload_key": f"k{i}",
+                "measures_est": json.dumps({"lunghezza": est, "petto": 52, "vita": 40, "falsa": 3})}
+        files = {"photo": ("p.jpg", photo((175, 200, 230)), "image/jpeg"),
+                 "cutout": ("c.png", cutout_png(), "image/png")}
+        r = c.post("/api/garments/quick", data=data, files=files).json()
+        assert set(r["measures"]) == {"lunghezza", "petto"}  # vita non è una misura da camicia
+        again = c.post("/api/garments/quick", data=data, files=files).json()
+        assert again["id"] == r["id"]  # il telefono ha riprovato: niente doppione
+        ids.append(r["id"])
+        g = c.get(f"/api/garments/{r['id']}").json()
+        assert g["cutout_px_cm"] == 5  # ritaglio sotto gli 800 px: stessa scala
+        body = {k: g[k] for k in ("name", "category_id", "color_hex", "color_family", "pattern", "formality",
+                                  "weight", "city_id", "photo", "cutout")}
+        c.put(f"/api/garments/{g['id']}", json={**body, "measures": {"lunghezza": real, "petto": 52},
+                                                  "measures_hand": ["lunghezza", "manica"]})
+    g = c.get(f"/api/garments/{ids[0]}").json()
+    assert g["measures_hand"] == ["lunghezza"] and g["measures"]["lunghezza"] == 72
+    cal = c.get("/api/measures/calibration").json()["calibration"]
+    assert cal["lunghezza"]["n"] == 3 and cal["lunghezza"]["active"]
+    assert abs(cal["lunghezza"]["factor"] - 1.04) < 0.001
+    # il capo nuovo arriva già corretto
+    r = c.post("/api/garments/quick", data={"category_id": str(cats["camicia"]),
+                                           "measures_est": json.dumps({"lunghezza": 70})},
+               files={"photo": ("p.jpg", photo((175, 200, 230)), "image/jpeg")}).json()
+    assert r["measures"]["lunghezza"] == 73  # 70 × 1,04 = 72,8 → 73
+
+
+def test_vision_tags(client, monkeypatch):
+    from app.services import vision
+    c = client
+    # senza chiave non si può lasciare la categoria all'app
+    r = c.post("/api/garments/quick", files={"photo": ("p.jpg", photo((90, 60, 40)), "image/jpeg")})
+    assert r.status_code == 400
+    c.put("/api/settings/anthropic-key", json={"key": "sk-ant-prova"})
+    assert c.get("/api/status").json()["vision"] is True
+    assert "sk-ant-prova" not in c.get("/api/settings").text
+    cats = {x["name"]: x["id"] for x in c.get("/api/categories").json()}
+    monkeypatch.setattr(vision, "tag", lambda conn, cut, hint=None: {
+        "category_id": cats["chino"], "color_family": "cammello", "pattern": "tinta unita", "material": "cotone",
+        "weight": 2, "season": "mezza stagione", "formality": 3, "name": "Chino cammello", "confidence": 0.9,
+        "source": "visione"})
+    r = c.post("/api/garments/quick", files={"photo": ("p.jpg", photo((190, 150, 100)), "image/jpeg")})
+    assert r.status_code == 200, r.text
+    g = c.get(f"/api/garments/{r.json()['id']}").json()
+    assert (g["category"], g["name"], g["material"], g["to_review"]) == ("chino", "Chino cammello", "cotone", 1)
+
+
+def test_body_profile(client):
+    c = client
+    p = c.get("/api/profile").json()
+    c.put("/api/profile", json={**p, "height_cm": 180, "body": {"spalle": 46, "interno_gamba": "82", "x": 1}})
+    p = c.get("/api/profile").json()
+    assert p["body"] == {"spalle": 46, "interno_gamba": 82}
+    c.put("/api/profile", json={k: v for k, v in p.items() if k != "body"})  # senza misure: restano
+    assert c.get("/api/profile").json()["body"]["spalle"] == 46
+    r = c.post("/api/profile/body-photo", data={"view": "fronte", "top": "40", "bottom": "940", "cx": "300"},
+               files={"photo": ("me.jpg", photo((200, 180, 160)), "image/jpeg")})
+    assert r.status_code == 200, r.text
+    assert r.json()["px_cm"] == 5  # 900 px per 180 cm
+    assert c.get("/api/profile").json()["body_photos"]["fronte"]["px_cm"] == 5
+
+
+def test_vision_request(tmp_path, monkeypatch):
+    """La richiesta a Claude: modello, formato JSON vincolato, solo il ritaglio; risposta tradotta nei campi."""
+    import json
+    import types
+    import anthropic
+    from app import db
+    from app.services import vision
+    url = f"sqlite:///{tmp_path / 'v.db'}"
+    db.init_db(url)
+    seen = {}
+
+    class Fake:
+        def __init__(self, **kw):
+            seen["client"] = kw
+            self.beta = types.SimpleNamespace(messages=types.SimpleNamespace(create=self.create))
+
+        def create(self, **kw):
+            seen["req"] = kw
+            out = {"categoria": "camicia", "famiglia_colore": "azzurro", "fantasia": "righe", "tessuto": "cotone oxford",
+                   "stagione": "estate", "formalita": 4, "nome": "Camicia a righe azzurra", "sicurezza": 0.8}
+            return types.SimpleNamespace(stop_reason="end_turn",
+                                         content=[types.SimpleNamespace(type="text", text=json.dumps(out))])
+
+    monkeypatch.setattr(anthropic, "Anthropic", Fake)
+    with db.session(url) as conn:
+        assert vision.tag(conn, Image.new("RGBA", (50, 80))) is None  # senza chiave non parte niente
+        db.set_setting(conn, "anthropic_api_key", "sk-ant-x")
+        t = vision.tag(conn, Image.new("RGBA", (50, 80), (100, 150, 220, 255)))
+    assert seen["client"]["api_key"] == "sk-ant-x"
+    req = seen["req"]
+    assert req["model"] == "claude-opus-5-5" and req["output_config"]["format"]["type"] == "json_schema"
+    assert "azzurro" in req["output_config"]["format"]["schema"]["properties"]["famiglia_colore"]["enum"]
+    assert t["pattern"] == "righe" and t["weight"] == 1 and t["formality"] == 4 and t["category_id"]
+
+
+def test_measures_follow_category(client):
+    """Stime per gruppo dal telefono; se correggi la categoria, le misure si rileggono per il tipo giusto."""
+    import json
+    c = client
+    cats = {x["name"]: x["id"] for x in c.get("/api/categories").json()}
+    raw = json.dumps({"top": {"lunghezza": 74, "petto": 53}, "sotto": {"lunghezza": 104, "vita": 43, "fondo": 19},
+                      "cravatta": {"lunghezza": 140}})
+    r = c.post("/api/garments/quick", data={"category_id": str(cats["camicia"]), "measures_est": raw},
+               files={"photo": ("p.jpg", photo((175, 200, 230)), "image/jpeg")}).json()
+    assert r["measures"] == {"lunghezza": 74, "petto": 53}
+    g = c.get(f"/api/garments/{r['id']}").json()
+    body = {k: g[k] for k in ("name", "color_hex", "color_family", "pattern", "formality", "weight", "city_id",
+                              "photo", "cutout")}
+    c.put(f"/api/garments/{g['id']}", json={**body, "category_id": cats["chino"], "measures": g["measures"]})
+    g = c.get(f"/api/garments/{g['id']}").json()
+    assert g["measures"] == {"lunghezza": 104, "vita": 43, "fondo": 19} and g["measures_est"]["vita"] == 43
+
+
+def test_recalibrate(client):
+    import json
+    c = client
+    cats = {x["name"]: x["id"] for x in c.get("/api/categories").json()}
+    ids = []
+    for i in range(4):
+        r = c.post("/api/garments/quick", data={"category_id": str(cats["camicia"]),
+                                               "measures_est": json.dumps({"lunghezza": 70 + i})},
+                   files={"photo": ("p.jpg", photo((175, 200, 230)), "image/jpeg")}).json()
+        ids.append(r["id"])
+    for gid in ids[:3]:
+        g = c.get(f"/api/garments/{gid}").json()
+        body = {k: g[k] for k in ("name", "category_id", "color_hex", "color_family", "pattern", "formality",
+                                  "weight", "city_id", "photo", "cutout")}
+        c.put(f"/api/garments/{gid}", json={**body, "measures": {"lunghezza": round(g["measures_est"]["lunghezza"] * 1.05, 1)},
+                                             "measures_hand": ["lunghezza"]})
+    assert c.post("/api/measures/recalibrate").json()["updated"] == 1
+    assert c.get(f"/api/garments/{ids[3]}").json()["measures"]["lunghezza"] == 76.5  # 73 × 1,05 = 76,65
+    assert c.get(f"/api/garments/{ids[0]}").json()["measures"]["lunghezza"] == 73.5  # a mano: non cambia
