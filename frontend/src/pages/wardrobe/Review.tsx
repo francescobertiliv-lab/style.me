@@ -10,7 +10,7 @@ import { MeasuresEditor } from "@/components/Measures";
 
 const PATTERNS = ["tinta unita", "righe", "quadri", "gessato", "regimental", "pois", "fantasia"];
 const FORMALITY = ["", "sportivo", "casual", "smart casual", "elegante", "completo scuro"];
-const WEIGHT = ["", "leggero, estate", "medio, mezza stagione", "pesante, inverno"];
+const WEIGHT = ["", "Estate", "Mezza stagione", "Inverno"];
 
 /** Da sistemare: i capi importati in serie, uno alla volta. Correggi solo quello che è sbagliato. */
 export default function Review() {
